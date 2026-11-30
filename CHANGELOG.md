@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+Add an optional single-member persistent cross-site follower. It starts
+read-only against its configured upstream, stays ineligible for election,
+and retries replication after the upstream returns. The default
+three-member Sentinel profile keeps its existing behavior.
+
 ## 0.3.2
 
 Build runtime ACLs in private temporary files and atomically replace existing
