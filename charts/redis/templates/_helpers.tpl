@@ -49,6 +49,11 @@ seccompProfile:
   readOnly: true
 - name: redis-data
   mountPath: /data
+{{- if .Values.standby.roleConfigMap }}
+- name: standby-role
+  mountPath: /standby-role
+  readOnly: true
+{{- end }}
 {{ include "redis.roleMounts" . }}
 {{- end -}}
 {{- define "redis.tlsServerName" -}}
@@ -182,6 +187,10 @@ seccompProfile:
   value: {{ .Values.standby.upstreamHost | quote }}
 - name: REDIS_STANDBY_PORT
   value: {{ .Values.standby.upstreamPort | quote }}
+{{- if .Values.standby.roleConfigMap }}
+- name: REDIS_STANDBY_WRITER_MARKER_FILE
+  value: /standby-role/writer-marker
+{{- end }}
 {{- end }}
 {{- if .Values.tls.enabled }}
 - {name: REDIS_TLS_ENABLED, value: "yes"}

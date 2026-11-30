@@ -1,5 +1,8 @@
 {{- $existing := lookup "apps/v1" "StatefulSet" .Release.Namespace (printf "%s-node" .Release.Name) }}
 {{- $standby := not (empty .Values.standby.upstreamHost) }}
+{{- if and .Values.standby.roleConfigMap (not $standby) }}
+  {{- fail "standby.roleConfigMap requires standby.upstreamHost" }}
+{{- end }}
 {{- if $existing }}
   {{- $existingTLS := false }}
   {{- $existingStandby := false }}
@@ -161,6 +164,12 @@ spec:
         - name: configuration
           configMap:
             name: {{ .Release.Name }}-runtime-config
+        {{- with .Values.standby.roleConfigMap }}
+        - name: standby-role
+          configMap:
+            name: {{ . | quote }}
+            items: [{key: writer-marker, path: writer-marker}]
+        {{- end }}
         - name: credentials
           secret:
             secretName: {{ required "auth.existingSecret is required" .Values.auth.existingSecret }}

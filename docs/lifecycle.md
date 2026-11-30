@@ -81,9 +81,26 @@ loads behind the private socket with `replicaof`, read-only mode, and priority
 zero configured on every start. A broken upstream link makes the replica
 unready, and a damaged data directory is retained for operator inspection.
 The chart rejects bootstrap for this profile and refuses in-place changes
-between local Sentinel and follower modes. Promotion requires an explicit
-recovery operation with source fencing and a separately verified serving
-profile.
+between local Sentinel and follower releases.
+
+An orchestrated handoff can use `standby.roleConfigMap` to persist writer
+authority through a restart. Create the ConfigMap in the release namespace
+with an empty `writer-marker` key for the read-only role. Before granting
+writer authority, fence the source and its Sentinel group, write a new
+32-character lowercase hex marker to `__redis_ha:writer-marker`, and verify
+the exact marker and AOF durability at the candidate. Set `writer-marker`
+to that value and restart the standby. The private loader requires an
+existing AOF and validates the marker against the loaded data before opening
+TCP. A missing ConfigMap or key, malformed grant, unsynchronized disk, or
+marker mismatch keeps the listener closed. Scope allocator access to this
+ConfigMap and the marker key.
+
+The orchestrator owns admission and both sites' authority. Change grants
+with both client paths fenced, restart the affected process, and verify its
+observed role before the next step. Clearing the grant and restarting
+returns the same Redis instance and PVC to read-only following. A file change
+alone does not change a running process. The application-facing Sentinel or
+other discovery entry is a separate part of the serving profile.
 
 ## Persistence and liveness
 
