@@ -21,9 +21,16 @@ if [[ -n "${REDIS_BOOTSTRAP_FILE:-}" ]]; then bootstrap_gate=$(< "$REDIS_BOOTSTR
 [[ "$bootstrap_gate" == yes || "$bootstrap_gate" == no ]]
 standby_host=${REDIS_STANDBY_HOST:-}
 standby_port=${REDIS_STANDBY_PORT:-6379}
+writer_marker_file=${REDIS_STANDBY_WRITER_MARKER_FILE:-}
+writer_marker=''
 if [[ -n "$standby_host" ]]; then
     [[ "$mode" == redis && "$bootstrap_gate" == no && "$standby_host" =~ ^[a-zA-Z0-9.:-]+$ ]]
     [[ "$standby_port" =~ ^[1-9][0-9]{0,4}$ ]] && (( standby_port <= 65535 ))
+fi
+if [[ -n "$writer_marker_file" ]]; then
+    [[ -n "$standby_host" ]]
+    writer_marker=$(< "$writer_marker_file")
+    [[ -z "$writer_marker" || "$writer_marker" =~ ^[0-9a-f]{32}$ ]]
 fi
 master_set=${REDIS_SHUTDOWN_MASTER_SET:?}
 replicas=${REDIS_SHUTDOWN_REPLICAS:?}
@@ -222,6 +229,10 @@ repair_source_available() {
 desired_priority=$(awk '$1 == "replica-priority" {priority=$2} END {print priority == "" ? 100 : priority}' /config/redis.conf)
 [[ "$desired_priority" =~ ^[0-9]+$ ]]
 seed_marker=/data/.recovery-needs-seed
+if [[ -n "$writer_marker" && ( -e "$seed_marker" || ! -s /data/appendonlydir/appendonly.aof.manifest ) ]]; then
+    echo 'Writer grant requires a previously synchronized volume with an AOF' >&2
+    exit 1
+fi
 bootstrap=no
 if [[ "$bootstrap_gate" == yes && "$pod" == "$REDIS_NODE_PREFIX-0" &&
     ! -e /data/.initialized && ! -e /data/appendonlydir && ! -e /data/dump.rdb ]]; then bootstrap=yes; fi
@@ -247,7 +258,9 @@ while true; do
     printf 'aclfile %s\nmasteruser %s\nmasterauth %s\nreplica-announce-ip %s\nreplica-announce-port 6379\nport 0\ntls-port 0\nunixsocket %s/redis.sock\nunixsocketperm 600\n' \
         "$acl" "$replication_user" "$(quote "$replication_password")" "$(endpoint "${pod##*-}")" "$runtime" >> "$runtime/redis.conf"
     if [[ -e "$seed_marker" ]]; then printf 'replica-priority 0\n' >> "$runtime/redis.conf"; fi
-    if [[ -n "$standby_host" ]]; then
+    if [[ -n "$writer_marker" ]]; then
+        echo 'Validating the standby writer grant against the local dataset'
+    elif [[ -n "$standby_host" ]]; then
         printf 'replicaof %s %s\n' "$standby_host" "$standby_port" >> "$runtime/redis.conf"
         echo 'Starting read-only against the configured recovery upstream'
     elif [[ "$bootstrap" == yes ]]; then
@@ -274,6 +287,17 @@ while true; do
             sleep 0.2
         done
         if [[ "$loaded" == yes ]]; then
+            if [[ -n "$writer_marker" ]]; then
+                # Reread the projected grant after AOF load. A demotion may
+                # revoke it while the private listener is loading the data.
+                if ! on_disk=$(local_cli -s "$runtime/redis.sock" GET __redis_ha:writer-marker) ||
+                    [[ "$on_disk" != "$writer_marker" || "$(< "$writer_marker_file")" != "$writer_marker" ]]; then
+                    echo 'Standby writer grant does not match the loaded dataset' >&2
+                    kill -TERM "$server_pid" 2>/dev/null || true
+                    wait "$server_pid" || true
+                    exit 1
+                fi
+            fi
             listener=port
             [[ "${REDIS_TLS_ENABLED:-no}" != yes ]] || listener=tls-port
             local_cli -s "$runtime/redis.sock" CONFIG SET "$listener" 6379 >/dev/null

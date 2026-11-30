@@ -208,11 +208,22 @@ def main():
         assert [port['port'] for port in follower[('Service', name)]['spec']['ports']] == [6379]
     redis_config = follower[('ConfigMap', 'standby-runtime-config')]['data']['redis.conf']
     assert all(option in redis_config for option in ['replica-read-only yes', 'replica-priority 0', 'replica-announced no'])
+    authority_args = ['--set', 'standby.roleConfigMap=writer-grant']
+    delegated = objects(run('helm', 'template', 'standby', str(ROOT / 'charts/redis'), *follower_args, *authority_args))
+    delegated_spec = delegated[('StatefulSet', 'standby-node')]['spec']
+    assert delegated_spec['volumeClaimTemplates'] == follower_spec['volumeClaimTemplates']
+    delegate_pod = delegated_spec['template']['spec']
+    grant = next(v for v in delegate_pod['volumes'] if v['name'] == 'standby-role')
+    assert grant['configMap'] == {'name': 'writer-grant', 'items': [{'key': 'writer-marker', 'path': 'writer-marker'}]}
+    delegate_redis = next(c for c in delegate_pod['containers'] if c['name'] == 'redis')
+    assert {'name': 'REDIS_STANDBY_WRITER_MARKER_FILE', 'value': '/standby-role/writer-marker'} in delegate_redis['env']
+    assert {'name': 'standby-role', 'mountPath': '/standby-role', 'readOnly': True} in delegate_redis['volumeMounts']
     for extra in ['bootstrap=true', 'replica.persistence.enabled=false', 'metrics.sentinel.enabled=true']:
         invalid = subprocess.run(['helm', 'template', 'standby', str(ROOT / 'charts/redis'), *follower_args,
                                   '--set', extra], capture_output=True, text=True)
         assert invalid.returncode != 0 and 'requires one persistent member' in invalid.stderr
     for arguments, message in [(['--set', 'tls.enabled=true'], 'tls.existingSecret'),
+                               (authority_args, 'requires standby.upstreamHost'),
                                (['--set', 'replica.maxmemory=1mb\\ninjected'], 'maxmemory'),
                                (['--set', 'auth.discovery.username=default'], 'Discovery identity')]:
         invalid = subprocess.run(['helm', 'template', 'invalid', str(ROOT / 'charts/redis'), *arguments], capture_output=True, text=True)

@@ -37,6 +37,8 @@ standby:
   # Set for a dedicated persistent follower release with replicaCount: 1.
   upstreamHost: ''
   upstreamPort: 6379
+  # Optional external writer grant. Its writer-marker key starts empty.
+  roleConfigMap: ''
 replica:
   updateStrategy: RollingUpdate
   priorityClassName: ''
