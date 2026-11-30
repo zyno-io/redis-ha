@@ -54,7 +54,7 @@ kubectl create namespace cache
 kubectl create secret generic redis-auth --namespace cache \
   --from-file=redis-password=/path/to/redis-password
 
-# Enable bootstrap only for this deliberate, entirely empty installation.
+# Enable bootstrap only for this deliberate, entirely empty persistent installation.
 helm upgrade --install cache zyno/redis --version 0.2.1 --namespace cache \
   --set auth.existingSecret=redis-auth --set bootstrap=true --wait
 
@@ -93,11 +93,12 @@ different transport modes. The chart rejects that change; migrate deliberately
 to a new pool with the desired transport and coordinate its consumers.
 
 `replica.persistence.enabled` defaults to `true`. Setting it to `false` uses
-per-Pod `emptyDir`, disables AOF and scheduled RDB saves, and keeps empty members
-ineligible until synchronized. A complete loss of all volatile copies requires
-explicit initialization and cannot recover the lost application state. Changing
-storage mode on an existing StatefulSet is rejected; create a deliberately
-planned replacement pool and preserve any old PVCs.
+per-Pod `emptyDir` and disables AOF and scheduled RDB saves. A volatile pool
+automatically initializes with an empty dataset on first startup or after
+complete loss. It requires all three members to be reachable and empty, with
+unanimous Sentinel agreement on the primary. Applications reconnect and rebuild
+lost state. Changing storage mode on an existing StatefulSet requires a
+replacement pool. Preserve the original PVCs during that migration.
 
 Existing default-user authentication is unchanged. `auth.operator`,
 `auth.replication`, `auth.monitor` and `auth.discovery` support distinct usernames

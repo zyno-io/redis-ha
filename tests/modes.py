@@ -20,6 +20,17 @@ def replace_empty(fixture, index):
     fixture.start(index)
 
 
+def erase_volatile_data(fixture, retain_sentinels=False):
+    for state in fixture.states:
+        for path in (state / 'data').iterdir():
+            if retain_sentinels and path.name == 'sentinel':
+                continue
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tls', action='store_true')
@@ -57,7 +68,7 @@ def main():
     try:
         started = time.monotonic()
         for index in range(3):
-            fixture.start(index, bootstrap=True)
+            fixture.start(index, bootstrap=not args.volatile)
         eventually(fixture.healthy)
         fixture.write_fixture()
         fixture.retained()
@@ -212,19 +223,40 @@ def main():
 
         if args.volatile:
             started = time.monotonic()
+            identities = fixture.ids()
             fixture.stop(range(3))
-            for state in fixture.states:
-                shutil.rmtree(state / 'data')
-                (state / 'data').mkdir(mode=0o777)
-                (state / 'data').chmod(0o777)
+            # Full replica synchronization can leave an RDB even without
+            # scheduled saves. Lose the dataset while keeping voter metadata.
+            erase_volatile_data(fixture, retain_sentinels=True)
             for index in range(3):
                 fixture.start(index)
-            eventually(lambda: all(fixture.cli(i, 'PING', check=False).returncode == 0 for i in range(3)))
+            eventually(fixture.healthy)
+            assert fixture.ids() == identities
+            assert fixture.cli(fixture.primary, 'GET', 'fixture:key:0') == ''
+            fixture.write_fixture()
+            fixture.retained()
+            fixture.record('volatile data loss recovers with retained Sentinel authority', started)
+
+            started = time.monotonic()
+            fixture.stop(range(3))
+            erase_volatile_data(fixture)
+            for index in (0, 1):
+                fixture.start(index)
+            eventually(lambda: all(fixture.cli(i, 'PING', check=False).returncode == 0 for i in (0, 1)))
             time.sleep(8)
-            for index in range(3):
-                result = fixture.cli(index, 'SET', 'fixture:lost', 'unsafe', check=False)
+            for index in (0, 1):
+                result = fixture.cli(index, 'SET', 'fixture:missing-member', 'unsafe', check=False)
                 assert result.returncode != 0 and 'READONLY' in result.stdout + result.stderr
-            fixture.record('complete volatile loss does not automatically create a writable primary', started)
+            fixture.record('missing volatile member blocks cold recovery', started)
+
+            started = time.monotonic()
+            fixture.start(2)
+            eventually(fixture.healthy)
+            assert fixture.cli(fixture.primary, 'GET', 'fixture:key:0') == ''
+            fixture.write_fixture()
+            fixture.retained()
+            fixture.record('complete volatile loss automatically restores writable Redis', started)
+            consumer('post-volatile-loss')
         print(json.dumps({'result': 'PASS', 'tls': args.tls, 'persistence': not args.volatile,
                           'externalAcl': args.external_acl, 'scenarios': len(fixture.results), 'evidence': str(fixture.work)}))
     except Exception:

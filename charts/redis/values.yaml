@@ -102,8 +102,8 @@ metrics:
       cpu: 100m
       memory: 128Mi
       ephemeral-storage: 50Mi
-# Empty replacement PVCs must discover the existing primary. Enable only for
-# deliberate initialization of a brand-new, empty cluster, then disable again.
+# Enable only for deliberate initialization of a brand-new persistent cluster,
+# then disable again. Volatile clusters initialize through cold recovery.
 bootstrap: false
 migration:
   # Enable only when Cilium policies must allow the upgrade Job to reach the API.
