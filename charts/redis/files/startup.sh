@@ -21,6 +21,8 @@ if [[ -n "${REDIS_BOOTSTRAP_FILE:-}" ]]; then bootstrap_gate=$(< "$REDIS_BOOTSTR
 [[ "$bootstrap_gate" == yes || "$bootstrap_gate" == no ]]
 standby_host=${REDIS_STANDBY_HOST:-}
 standby_port=${REDIS_STANDBY_PORT:-6379}
+volatile=no
+if [[ "${REDIS_PERSISTENCE_ENABLED:-yes}" == no && -z "$standby_host" ]]; then volatile=yes; fi
 writer_marker_file=${REDIS_STANDBY_WRITER_MARKER_FILE:-}
 writer_marker=''
 if [[ -n "$standby_host" ]]; then
@@ -41,6 +43,7 @@ mkdir -p "$runtime"
 rm -f "$runtime/$mode.waiting"
 heartbeat() { touch "$runtime/$mode.waiting"; }
 endpoint() { printf '%s-%s.%s' "$REDIS_NODE_PREFIX" "$1" "$REDIS_HEADLESS"; }
+own_host=$(endpoint "${pod##*-}")
 raw_field() { awk -v key="$2" '$0 == key {getline; print; exit}' <<< "$1"; }
 info_field() { awk -F: -v key="$2" '$1 == key {sub(/\r$/, "", $2); print $2; exit}' <<< "$1"; }
 
@@ -83,6 +86,67 @@ discover_live_primary() {
         return 0
     done
     return 1
+}
+
+# Cold recovery accepts only empty replicas still ineligible for election.
+# They may already have been pointed at a primary that failed before sync.
+empty_volatile_replica() {
+    awk -F: '
+        { sub(/\r$/, "", $2); info[$1] = $2 }
+        /^db[0-9]+:/ { populated = 1 }
+        END {
+            exit !(info["role"] == "slave" &&
+                   info["master_link_status"] == "down" && info["master_sync_in_progress"] == "0" &&
+                   info["slave_priority"] == "0" && info["slave_read_only"] == "1" && !populated)
+        }' <<< "$1"
+}
+
+unanimous_local_monitor_epoch() {
+    local index answer epoch agreed_epoch=''
+    for ((index = 0; index < replicas; index++)); do
+        answer=$(cli -h "$(endpoint "$index")" -p 26379 SENTINEL MASTER "$master_set" 2>/dev/null) || return 1
+        epoch=$(raw_field "$answer" config-epoch)
+        [[ "$epoch" =~ ^[0-9]+$ && ( -z "$agreed_epoch" || "$epoch" == "$agreed_epoch" ) &&
+            "$(raw_field "$answer" port)" == 6379 &&
+            "$(canonical_host "$(raw_field "$answer" ip)")" == "$own_host" ]] || return 1
+        agreed_epoch=$epoch
+    done
+    printf '%s' "$agreed_epoch"
+}
+
+all_volatile_replicas_empty() {
+    local local_id=$1 index member info id
+    local -A seen=()
+    for ((index = 0; index < replicas; index++)); do
+        member=$(endpoint "$index")
+        info=$(cli -h "$member" -p 6379 INFO server replication keyspace 2>/dev/null) || return 1
+        empty_volatile_replica "$info" || return 1
+        id=$(info_field "$info" run_id)
+        [[ "$id" =~ ^[0-9a-f]{40}$ && -z "${seen[$id]:-}" ]] || return 1
+        [[ "$member" != "$own_host" || "$id" == "$local_id" ]] || return 1
+        seen[$id]=1
+    done
+}
+
+recover_volatile_cluster() {
+    local info id epoch
+    while [[ -f "$seed_marker" ]] && kill -0 "$server_pid" 2>/dev/null; do
+        if info=$(local_cli -s "$runtime/redis.sock" INFO server replication keyspace) && empty_volatile_replica "$info"; then
+            id=$(info_field "$info" run_id)
+            if epoch=$(unanimous_local_monitor_epoch) && all_volatile_replicas_empty "$id" &&
+                [[ "$(unanimous_local_monitor_epoch)" == "$epoch" &&
+                    "$(cli -h 127.0.0.1 -p 26379 SENTINEL CKQUORUM "$master_set" 2>/dev/null)" == OK* ]] &&
+                info=$(local_cli -s "$runtime/redis.sock" INFO server replication keyspace) &&
+                [[ -f "$seed_marker" && "$(info_field "$info" run_id)" == "$id" ]] && empty_volatile_replica "$info"; then
+                [[ "$(local_cli -s "$runtime/redis.sock" REPLICAOF NO ONE)" == OK ]]
+                [[ "$(local_cli -s "$runtime/redis.sock" CONFIG SET replica-priority "$desired_priority")" == OK ]]
+                rm -f "$seed_marker"
+                echo 'Initialized a fresh volatile primary after confirming complete loss'
+                return 0
+            fi
+        fi
+        sleep 2
+    done
 }
 
 hash() { printf '%s' "$1" | sha256sum | awk '{print $1}'; }
@@ -155,7 +219,10 @@ if [[ "$mode" == sentinel ]]; then
     fi
     while [[ -z "$master_host" ]]; do
         if discover_live_primary; then break; fi
-        if [[ "$bootstrap_gate" == yes ]]; then master_host=$(endpoint 0); break; fi
+        if [[ ( "$volatile" == yes && ! -s "$saved" ) || ( "$volatile" == no && "$bootstrap_gate" == yes ) ]]; then
+            master_host=$(endpoint 0)
+            break
+        fi
         heartbeat
         echo 'Waiting for retained Sentinel authority or a quorum-verified primary' >&2
         sleep 2
@@ -174,7 +241,6 @@ if [[ "$mode" == sentinel ]]; then
     cat "$runtime/sentinel.conf" >> "$runtime/sentinel.header"
     mv "$runtime/sentinel.header" "$runtime/sentinel.conf"
     cat /config/sentinel.conf >> "$runtime/sentinel.conf"
-    own_host=$(endpoint "${pod##*-}")
     printf 'aclfile %s\nsentinel auth-user %s %s\nsentinel auth-pass %s %s\nsentinel sentinel-user %s\nsentinel sentinel-pass %s\nsentinel announce-ip %s\n' \
         "$acl" "$master_set" "$monitor_user" "$master_set" "$(quote "$monitor_password")" "$monitor_user" "$(quote "$monitor_password")" "$own_host" >> "$runtime/sentinel.conf"
     for ((index = 0; index < replicas; index++)); do
@@ -234,7 +300,7 @@ if [[ -n "$writer_marker" && ( -e "$seed_marker" || ! -s /data/appendonlydir/app
     exit 1
 fi
 bootstrap=no
-if [[ "$bootstrap_gate" == yes && "$pod" == "$REDIS_NODE_PREFIX-0" &&
+if [[ "$volatile" == no && "$bootstrap_gate" == yes && "$pod" == "$REDIS_NODE_PREFIX-0" &&
     ! -e /data/.initialized && ! -e /data/appendonlydir && ! -e /data/dump.rdb ]]; then bootstrap=yes; fi
 if [[ "$bootstrap" != yes && ! -e /data/appendonlydir && ! -e /data/dump.rdb && ! -e "$seed_marker" ]]; then
     printf '%s\n' "$desired_priority" > "$seed_marker"
@@ -303,6 +369,7 @@ while true; do
             local_cli -s "$runtime/redis.sock" CONFIG SET "$listener" 6379 >/dev/null
             local_cli -s "$runtime/redis.sock" CONFIG REWRITE >/dev/null
             rm -f "$runtime/$mode.waiting"
+            if [[ "$volatile" == yes ]]; then recover_volatile_cluster; fi
             wait "$server_pid"
             exit $?
         fi

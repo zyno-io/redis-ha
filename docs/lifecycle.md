@@ -33,10 +33,11 @@ they do not start Redis with an incomplete ACL or change data or bootstrap state
 Persistence-enabled mode preserves the existing PVCs, AOF, recovery/quarantine,
 and retained voter history. Persistence-disabled mode uses only per-Pod emptyDir,
 disables AOF and RDB saves, and never treats missing persistence as retained data.
-Empty replacements remain ineligible for promotion until synchronization succeeds.
-Complete volatile loss requires deliberate initialization; recovery never creates
-an empty writable member automatically. Storage-mode changes on an existing
-StatefulSet are rejected rather than implicitly removing PVCs.
+In ordinary recovery, empty replacements become eligible for promotion after
+synchronization succeeds. After complete volatile loss, the pool automatically
+establishes a fresh primary and synchronizes the other members. The lost dataset
+is unavailable. Storage-mode changes on an existing StatefulSet are rejected
+rather than implicitly removing PVCs.
 
 The update strategy is configurable, retaining RollingUpdate by default. Consumers
 can disable the chart's permissive NetworkPolicy and supply their own policies.
@@ -47,8 +48,10 @@ Sentinel starts from its persisted monitor, identity, and election epochs. It
 refreshes credentials and transport settings, enables hostname resolution and
 announcement, and seeds the fixed member inventory for normal INFO/HELLO
 discovery. Redis 8.8.3 accepts temporarily unresolved member names. A missing
-persisted Sentinel configuration requires a quorum-verified live primary, except
-for explicit initialization; replacement voters must not grow the electorate.
+persisted Sentinel configuration ordinarily requires a quorum-verified live
+primary. During volatile startup a fresh Sentinel can monitor ordinal zero while
+it exchanges configuration with its peers. Retained voters keep their identity
+and election epochs. Replacement voters must not grow the electorate.
 
 Startup reads all reachable Sentinel MASTER replies. A replica upstream is
 accepted only when quorum agrees at the newest observed configuration epoch
@@ -62,11 +65,24 @@ The bootstrap gate is a separately mounted ConfigMap, excluded from Pod checksum
 and the Pod environment value. Each daemon startup rereads the current file;
 disabling the gate does not roll processes and remains effective after a later
 container restart. A missing/invalid configured file fails startup closed.
-Only deliberately enabled bootstrap on a truly empty ordinal zero may create
-the initial primary. Empty returning nodes have a persisted seed marker and
+Persistent initialization requires deliberately enabled bootstrap on a truly
+empty ordinal zero. Empty returning nodes have a persisted seed marker and
 replica priority zero. The actual readiness probe restores the configured
 priority only after a working replication link and completed synchronization.
 That eligibility fence survives container restarts.
+
+### Volatile cold recovery
+
+Empty volatile members start read-only with priority zero when a primary is unavailable.
+Only the member that every Sentinel identifies as the primary at the same
+configuration epoch can initialize a fresh dataset. It requires fresh
+authenticated observations that all three distinct Redis processes are empty,
+read-only replicas with priority zero, a down replication link, and no sync in
+progress. It verifies the Sentinel agreement again and confirms quorum before
+promoting its own process. A missing member or an eligible or
+retained replica prevents this path. It uses the fixed member names and the
+existing Redis/Sentinel transport and credentials. Normal Sentinel reconciliation
+and readiness bring the other members into service.
 
 ### Cross-site follower
 
