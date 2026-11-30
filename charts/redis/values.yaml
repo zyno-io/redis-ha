@@ -33,6 +33,10 @@ health:
     limits: {cpu: 100m, memory: 64Mi}
 networkPolicy:
   enabled: true
+standby:
+  # Set for a dedicated persistent follower release with replicaCount: 1.
+  upstreamHost: ''
+  upstreamPort: 6379
 replica:
   updateStrategy: RollingUpdate
   priorityClassName: ''

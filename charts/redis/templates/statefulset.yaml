@@ -1,21 +1,33 @@
 {{- $existing := lookup "apps/v1" "StatefulSet" .Release.Namespace (printf "%s-node" .Release.Name) }}
+{{- $standby := not (empty .Values.standby.upstreamHost) }}
 {{- if $existing }}
   {{- $existingTLS := false }}
+  {{- $existingStandby := false }}
   {{- range $container := $existing.spec.template.spec.containers }}
     {{- if eq $container.name "redis" }}
       {{- range $entry := $container.env }}
         {{- if and (eq $entry.name "REDIS_TLS_ENABLED") (eq ($entry.value | default "") "yes") }}{{- $existingTLS = true }}{{- end }}
+        {{- if and (eq $entry.name "REDIS_STANDBY_HOST") (not (empty $entry.value)) }}{{- $existingStandby = true }}{{- end }}
       {{- end }}
     {{- end }}
   {{- end }}
   {{- if ne $existingTLS .Values.tls.enabled }}
     {{- fail "Changing TLS mode of an existing StatefulSet requires an explicit new pool migration" }}
   {{- end }}
+  {{- if ne $existingStandby $standby }}
+    {{- fail "Changing follower mode of an existing StatefulSet requires an explicit recovery and migration" }}
+  {{- end }}
 {{- end }}
 {{- if and $existing (ne (not (empty $existing.spec.volumeClaimTemplates)) .Values.replica.persistence.enabled) }}
 {{- fail "Changing persistence mode of an existing StatefulSet requires an explicit new pool migration; existing PVCs must be preserved" }}
 {{- end }}
-{{- if ne (int .Values.replica.replicaCount) 3 }}{{ fail "This handoff contract requires three Redis/Sentinel nodes" }}{{ end }}
+{{- if $standby }}
+  {{- if or (ne (int .Values.replica.replicaCount) 1) .Values.bootstrap (not .Values.replica.persistence.enabled) .Values.metrics.sentinel.enabled .Values.health.requireQuorum }}
+    {{- fail "A cross-site follower requires one persistent member, with bootstrap, Sentinel metrics, and local quorum checks disabled" }}
+  {{- end }}
+{{- else if ne (int .Values.replica.replicaCount) 3 }}
+  {{- fail "The Sentinel handoff contract requires three Redis/Sentinel nodes" }}
+{{- end }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -56,7 +68,7 @@ spec:
               topologyKey: kubernetes.io/hostname
       initContainers: {{ include "redis.healthInit" . | nindent 8 }}
       containers:
-        {{- range $name := list "redis" "sentinel" }}
+        {{- range $name := ternary (list "redis") (list "redis" "sentinel") $standby }}
         - name: {{ $name }}
           image: {{ $.Values.image | quote }}
           imagePullPolicy: IfNotPresent
@@ -84,6 +96,7 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 3
             failureThreshold: 6
+          {{- if not $standby }}
           lifecycle:
             {{- if eq $name "redis" }}
             postStart:
@@ -93,6 +106,7 @@ spec:
             preStop:
               exec:
                 command: {{ if eq $name "redis" }}[/bin/bash, -ec, 'timeout 70 /bin/bash /shutdown/shutdown.sh redis']{{ else }}[/bin/bash, /shutdown/shutdown.sh, sentinel]{{ end }}
+          {{- end }}
         {{- end }}
         - name: metrics
           image: {{ .Values.metrics.image | quote }}
