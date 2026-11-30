@@ -177,6 +177,12 @@ seccompProfile:
   value: {{ .Values.health.minReplicas | quote }}
 - name: REDIS_PERSISTENCE_ENABLED
   value: {{ ternary "yes" "no" .Values.replica.persistence.enabled | quote }}
+{{- if .Values.standby.upstreamHost }}
+- name: REDIS_STANDBY_HOST
+  value: {{ .Values.standby.upstreamHost | quote }}
+- name: REDIS_STANDBY_PORT
+  value: {{ .Values.standby.upstreamPort | quote }}
+{{- end }}
 {{- if .Values.tls.enabled }}
 - {name: REDIS_TLS_ENABLED, value: "yes"}
 - {name: REDIS_TLS_CERT_FILE, value: /tls/tls.crt}

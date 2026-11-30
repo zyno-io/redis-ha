@@ -68,6 +68,23 @@ replica priority zero. The actual readiness probe restores the configured
 priority only after a working replication link and completed synchronization.
 That eligibility fence survives container restarts.
 
+### Cross-site follower
+
+Set `standby.upstreamHost` and, if needed, `standby.upstreamPort` for a
+dedicated release with one persistent replica. It uses the existing
+replication auth and TLS inputs. The configured endpoint must reliably follow
+the remote site's current authority. Deploy it with source-scoped network
+policy and a replication identity that can authenticate to the upstream.
+
+The release starts without a Sentinel voter or a Sentinel service port. It
+loads behind the private socket with `replicaof`, read-only mode, and priority
+zero configured on every start. A broken upstream link makes the replica
+unready, and a damaged data directory is retained for operator inspection.
+The chart rejects bootstrap for this profile and refuses in-place changes
+between local Sentinel and follower modes. Promotion requires an explicit
+recovery operation with source fencing and a separately verified serving
+profile.
+
 ## Persistence and liveness
 
 Redis loads behind an authenticated private UNIX socket with public TCP disabled

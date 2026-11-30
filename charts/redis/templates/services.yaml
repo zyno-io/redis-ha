@@ -18,10 +18,12 @@ spec:
       port: 6379
       targetPort: 6379
       protocol: TCP
+    {{- if not .Values.standby.upstreamHost }}
     - name: tcp-sentinel
       port: 26379
       targetPort: 26379
       protocol: TCP
+    {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -40,10 +42,12 @@ spec:
       port: 6379
       targetPort: redis
       protocol: TCP
+    {{- if not .Values.standby.upstreamHost }}
     - name: tcp-sentinel
       port: 26379
       targetPort: redis-sentinel
       protocol: TCP
+    {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -85,10 +89,14 @@ spec:
       app.kubernetes.io/instance: {{ .Release.Name }}
   policyTypes: [Ingress, Egress]
   egress: [{}]
+  {{- if .Values.standby.upstreamHost }}
+  ingress: []
+  {{- else }}
   ingress:
     - ports:
         - port: 6379
         - port: 26379
     - ports:
         - port: 9121
+  {{- end }}
 {{- end }}

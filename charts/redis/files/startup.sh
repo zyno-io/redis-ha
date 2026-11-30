@@ -19,6 +19,12 @@ esac
 bootstrap_gate=${REDIS_BOOTSTRAP:-no}
 if [[ -n "${REDIS_BOOTSTRAP_FILE:-}" ]]; then bootstrap_gate=$(< "$REDIS_BOOTSTRAP_FILE"); fi
 [[ "$bootstrap_gate" == yes || "$bootstrap_gate" == no ]]
+standby_host=${REDIS_STANDBY_HOST:-}
+standby_port=${REDIS_STANDBY_PORT:-6379}
+if [[ -n "$standby_host" ]]; then
+    [[ "$mode" == redis && "$bootstrap_gate" == no && "$standby_host" =~ ^[a-zA-Z0-9.:-]+$ ]]
+    [[ "$standby_port" =~ ^[1-9][0-9]{0,4}$ ]] && (( standby_port <= 65535 ))
+fi
 master_set=${REDIS_SHUTDOWN_MASTER_SET:?}
 replicas=${REDIS_SHUTDOWN_REPLICAS:?}
 quorum=${REDIS_SENTINEL_QUORUM:?}
@@ -196,6 +202,7 @@ fi
 # A malformed file can therefore never open a public writable listener.
 repair_source_available() {
     local index info source_id source_offset offset
+    [[ -z "$standby_host" ]] || return 1
     discover_live_primary || return 1
     [[ "$master_host" != "$(endpoint "${pod##*-}")" ]] || return 1
     info=$(cli -h "$master_host" -p 6379 INFO replication) || return 1
@@ -240,7 +247,10 @@ while true; do
     printf 'aclfile %s\nmasteruser %s\nmasterauth %s\nreplica-announce-ip %s\nreplica-announce-port 6379\nport 0\ntls-port 0\nunixsocket %s/redis.sock\nunixsocketperm 600\n' \
         "$acl" "$replication_user" "$(quote "$replication_password")" "$(endpoint "${pod##*-}")" "$runtime" >> "$runtime/redis.conf"
     if [[ -e "$seed_marker" ]]; then printf 'replica-priority 0\n' >> "$runtime/redis.conf"; fi
-    if [[ "$bootstrap" == yes ]]; then
+    if [[ -n "$standby_host" ]]; then
+        printf 'replicaof %s %s\n' "$standby_host" "$standby_port" >> "$runtime/redis.conf"
+        echo 'Starting read-only against the configured recovery upstream'
+    elif [[ "$bootstrap" == yes ]]; then
         echo 'Initializing explicitly enabled empty node zero'
         touch /data/.initialized
     elif discover_live_primary; then

@@ -23,6 +23,11 @@ data:
     appendfsync everysec
     save ""
     maxmemory-policy noeviction
+    {{- if .Values.standby.upstreamHost }}
+    replica-read-only yes
+    replica-priority 0
+    replica-announced no
+    {{- end }}
     {{- if .Values.replica.maxmemory }}
     maxmemory {{ .Values.replica.maxmemory }}
     {{- end }}

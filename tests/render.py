@@ -196,6 +196,22 @@ def main():
     collision = subprocess.run(['helm', 'template', 'mode', str(ROOT / 'charts/redis'), '-f', str(metrics_settings),
                                 '--set', 'metrics.sentinel.username=operator'], capture_output=True, text=True)
     assert collision.returncode != 0 and 'Sentinel metrics identity must differ' in collision.stderr
+    follower_args = ['--set', 'standby.upstreamHost=cache.example.test', '--set', 'replica.replicaCount=1']
+    follower = objects(run('helm', 'template', 'standby', str(ROOT / 'charts/redis'), *follower_args))
+    follower_spec = follower[('StatefulSet', 'standby-node')]['spec']
+    redis, metrics = follower_spec['template']['spec']['containers']
+    assert follower_spec['replicas'] == 1 and [redis['name'], metrics['name']] == ['redis', 'metrics']
+    assert redis.get('lifecycle') is None and follower_spec['volumeClaimTemplates']
+    assert {'name': 'REDIS_STANDBY_HOST', 'value': 'cache.example.test'} in redis['env']
+    assert follower[('NetworkPolicy', 'standby')]['spec']['ingress'] == []
+    for name in ['standby', 'standby-headless']:
+        assert [port['port'] for port in follower[('Service', name)]['spec']['ports']] == [6379]
+    redis_config = follower[('ConfigMap', 'standby-runtime-config')]['data']['redis.conf']
+    assert all(option in redis_config for option in ['replica-read-only yes', 'replica-priority 0', 'replica-announced no'])
+    for extra in ['bootstrap=true', 'replica.persistence.enabled=false', 'metrics.sentinel.enabled=true']:
+        invalid = subprocess.run(['helm', 'template', 'standby', str(ROOT / 'charts/redis'), *follower_args,
+                                  '--set', extra], capture_output=True, text=True)
+        assert invalid.returncode != 0 and 'requires one persistent member' in invalid.stderr
     for arguments, message in [(['--set', 'tls.enabled=true'], 'tls.existingSecret'),
                                (['--set', 'replica.maxmemory=1mb\\ninjected'], 'maxmemory'),
                                (['--set', 'auth.discovery.username=default'], 'Discovery identity')]:
