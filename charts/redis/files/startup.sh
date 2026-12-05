@@ -224,6 +224,16 @@ while IFS=$'\t' read -r user enabled commands keys channels; do
     fi
 done < /config/users
 
+if [[ "$mode" == redis && -n "${REDIS_STANDBY_SENTINEL_DATA_HOST:-}" ]]; then
+    observer=redis-standby-observer
+    if awk -v observer="$observer" '$1 == "user" && $2 == observer { found = 1 } END { exit !found }' "$acl"; then
+        echo 'Redis standby Sentinel observer identity is reserved' >&2
+        exit 1
+    fi
+    observer_password=$(standby_observer_password)
+    printf 'user %s reset on #%s +ping +info +role +client|setname +client|setinfo\n' "$observer" "$(hash "$observer_password")" >> "$acl"
+fi
+
 chmod 0600 "$acl"
 mv -f -- "$acl" "$acl_destination"
 acl=$acl_destination

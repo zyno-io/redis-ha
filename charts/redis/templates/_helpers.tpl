@@ -196,6 +196,10 @@ seccompProfile:
 - name: REDIS_STANDBY_WRITER_MARKER_FILE
   value: /standby-role/writer-marker
 {{- end }}
+{{- with .Values.standby.sentinelDataHost }}
+- name: REDIS_STANDBY_SENTINEL_DATA_HOST
+  value: {{ . | quote }}
+{{- end }}
 {{- end }}
 {{- if .Values.recovery.roleConfigMap }}
 - name: REDIS_RECOVERY_ROLE_FILE
@@ -237,5 +241,8 @@ seccompProfile:
 
 {{- define "redis.lifecycleName" -}}
 {{- $content := printf "%s\n%s\n%s" (.Files.Get "files/startup.sh") (.Files.Get "files/shutdown.sh") (.Files.Get "files/transport.sh") -}}
+{{- if .Values.standby.sentinelDataHost }}
+{{- $content = printf "%s\n%s" $content (.Files.Get "files/standby-discovery.sh") -}}
+{{- end }}
 {{- printf "%s-lifecycle-%s" .Release.Name ($content | sha256sum | trunc 12) -}}
 {{- end -}}

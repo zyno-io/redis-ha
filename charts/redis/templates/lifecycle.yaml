@@ -12,3 +12,7 @@ data:
 {{ .Files.Get "files/shutdown.sh" | indent 4 }}
   transport.sh: |
 {{ .Files.Get "files/transport.sh" | indent 4 }}
+{{- if .Values.standby.sentinelDataHost }}
+  standby-discovery.sh: |
+{{ .Files.Get "files/standby-discovery.sh" | indent 4 }}
+{{- end }}

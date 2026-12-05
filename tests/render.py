@@ -218,6 +218,20 @@ def main():
     delegate_redis = next(c for c in delegate_pod['containers'] if c['name'] == 'redis')
     assert {'name': 'REDIS_STANDBY_WRITER_MARKER_FILE', 'value': '/standby-role/writer-marker'} in delegate_redis['env']
     assert {'name': 'standby-role', 'mountPath': '/standby-role', 'readOnly': True} in delegate_redis['volumeMounts']
+    discovery_args = ['--set', 'standby.sentinelDataHost=redis-fo.example.test']
+    discovery = objects(run('helm', 'template', 'standby', str(ROOT / 'charts/redis'), *follower_args,
+                            *authority_args, *discovery_args))
+    discovery_spec = discovery[('StatefulSet', 'standby-node')]['spec']
+    assert discovery_spec['volumeClaimTemplates'] == follower_spec['volumeClaimTemplates']
+    sentinel = next(c for c in discovery_spec['template']['spec']['containers'] if c['name'] == 'sentinel')
+    assert sentinel['command'] == ['/bin/bash', '/shutdown/standby-discovery.sh']
+    assert 'readinessProbe' not in sentinel
+    assert {'name': 'REDIS_STANDBY_SENTINEL_DATA_HOST', 'value': 'redis-fo.example.test'} in sentinel['env']
+    assert [port['port'] for port in discovery[('Service', 'standby')]['spec']['ports']] == [6379, 26379]
+    assert discovery[('NetworkPolicy', 'standby')]['spec']['ingress'] == []
+    invalid = subprocess.run(['helm', 'template', 'standby', str(ROOT / 'charts/redis'), *follower_args,
+                              *discovery_args], capture_output=True, text=True)
+    assert invalid.returncode != 0 and 'requires standby.roleConfigMap' in invalid.stderr
     recovery_args = ['--set', 'recovery.roleConfigMap=site-authority',
                      '--set', 'recovery.upstreamHost=remote.example.test']
     local_pool = objects(run('helm', 'template', 'site', str(ROOT / 'charts/redis')))
