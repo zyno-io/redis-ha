@@ -54,6 +54,11 @@ seccompProfile:
   mountPath: /standby-role
   readOnly: true
 {{- end }}
+{{- if .Values.recovery.roleConfigMap }}
+- name: site-role
+  mountPath: /site-role
+  readOnly: true
+{{- end }}
 {{ include "redis.roleMounts" . }}
 {{- end -}}
 {{- define "redis.tlsServerName" -}}
@@ -191,6 +196,14 @@ seccompProfile:
 - name: REDIS_STANDBY_WRITER_MARKER_FILE
   value: /standby-role/writer-marker
 {{- end }}
+{{- end }}
+{{- if .Values.recovery.roleConfigMap }}
+- name: REDIS_RECOVERY_ROLE_FILE
+  value: /site-role/role
+- name: REDIS_RECOVERY_UPSTREAM_HOST
+  value: {{ .Values.recovery.upstreamHost | quote }}
+- name: REDIS_RECOVERY_UPSTREAM_PORT
+  value: {{ .Values.recovery.upstreamPort | quote }}
 {{- end }}
 {{- if .Values.tls.enabled }}
 - {name: REDIS_TLS_ENABLED, value: "yes"}

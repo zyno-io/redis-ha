@@ -218,12 +218,30 @@ def main():
     delegate_redis = next(c for c in delegate_pod['containers'] if c['name'] == 'redis')
     assert {'name': 'REDIS_STANDBY_WRITER_MARKER_FILE', 'value': '/standby-role/writer-marker'} in delegate_redis['env']
     assert {'name': 'standby-role', 'mountPath': '/standby-role', 'readOnly': True} in delegate_redis['volumeMounts']
+    recovery_args = ['--set', 'recovery.roleConfigMap=site-authority',
+                     '--set', 'recovery.upstreamHost=remote.example.test']
+    local_pool = objects(run('helm', 'template', 'site', str(ROOT / 'charts/redis')))
+    recovery_pool = objects(run('helm', 'template', 'site', str(ROOT / 'charts/redis'), *recovery_args))
+    recovery_spec = recovery_pool[('StatefulSet', 'site-node')]['spec']
+    local_spec = local_pool[('StatefulSet', 'site-node')]['spec']
+    assert recovery_spec['replicas'] == 3 and recovery_spec['selector'] == local_spec['selector']
+    assert recovery_spec['volumeClaimTemplates'] == local_spec['volumeClaimTemplates']
+    recovery_pod = recovery_spec['template']['spec']
+    role = next(volume for volume in recovery_pod['volumes'] if volume['name'] == 'site-role')
+    assert role['configMap'] == {'name': 'site-authority', 'items': [{'key': 'role', 'path': 'role'}]}
+    for process in recovery_pod['containers'][:2]:
+        assert {'name': 'REDIS_RECOVERY_ROLE_FILE', 'value': '/site-role/role'} in process['env']
+        assert {'name': 'site-role', 'mountPath': '/site-role', 'readOnly': True} in process['volumeMounts']
     for extra in ['bootstrap=true', 'replica.persistence.enabled=false', 'metrics.sentinel.enabled=true']:
         invalid = subprocess.run(['helm', 'template', 'standby', str(ROOT / 'charts/redis'), *follower_args,
                                   '--set', extra], capture_output=True, text=True)
         assert invalid.returncode != 0 and 'requires one persistent member' in invalid.stderr
     for arguments, message in [(['--set', 'tls.enabled=true'], 'tls.existingSecret'),
                                (authority_args, 'requires standby.upstreamHost'),
+                               (recovery_args[:2], 'requires a persistent Sentinel pool'),
+                               (recovery_args[2:], 'requires recovery.roleConfigMap'),
+                               (recovery_args + ['--set', 'bootstrap=true'], 'with bootstrap disabled'),
+                               (recovery_args + follower_args, 'requires a persistent Sentinel pool'),
                                (['--set', 'replica.maxmemory=1mb\\ninjected'], 'maxmemory'),
                                (['--set', 'auth.discovery.username=default'], 'Discovery identity')]:
         invalid = subprocess.run(['helm', 'template', 'invalid', str(ROOT / 'charts/redis'), *arguments], capture_output=True, text=True)

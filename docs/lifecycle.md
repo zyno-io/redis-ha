@@ -118,6 +118,29 @@ returns the same Redis instance and PVC to read-only following. A file change
 alone does not change a running process. The application-facing Sentinel or
 other discovery entry is a separate part of the serving profile.
 
+### Rejoin a fenced Sentinel site
+
+A persistent Sentinel pool can mount a coordinator-owned ConfigMap through
+`recovery.roleConfigMap`. Set `recovery.upstreamHost` to the returning pool's
+approved source and leave bootstrap disabled. The ConfigMap has one `role`
+key. Start with `local`, which keeps normal Redis and Sentinel behavior.
+
+- `fenced` holds Redis and Sentinel listeners closed on startup.
+- `follower` holds Sentinel closed and starts each Redis member read-only
+  against the recovery upstream. The replicas have priority zero and do not
+  announce themselves for election by the upstream's Sentinel.
+- `local` restores the normal, site-local Sentinel group using the retained
+  voter identities and volumes.
+
+A role change takes effect when the processes restart. Close application
+admission before changing the role. Restart all affected Pods and verify
+the old listeners are closed before admitting clients to another site.
+During `follower`, inspect each Redis member and verify the final durable
+position. The inactive Sentinel containers keep the Pods out of ordinary
+Service endpoints. Restore `local` only after the remote writer is fenced
+and the return members have the final data. Wait for Sentinel agreement,
+one writable member, and synchronized replicas before reopening admission.
+
 ## Persistence and liveness
 
 Redis loads behind an authenticated private UNIX socket with public TCP disabled

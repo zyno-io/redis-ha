@@ -3,6 +3,13 @@
 {{- if and .Values.standby.roleConfigMap (not $standby) }}
   {{- fail "standby.roleConfigMap requires standby.upstreamHost" }}
 {{- end }}
+{{- if .Values.recovery.roleConfigMap }}
+  {{- if or $standby .Values.bootstrap (not .Values.replica.persistence.enabled) (empty .Values.recovery.upstreamHost) }}
+    {{- fail "recovery.roleConfigMap requires a persistent Sentinel pool with bootstrap disabled and a recovery upstream" }}
+  {{- end }}
+{{- else if .Values.recovery.upstreamHost }}
+  {{- fail "recovery.upstreamHost requires recovery.roleConfigMap" }}
+{{- end }}
 {{- if $existing }}
   {{- $existingTLS := false }}
   {{- $existingStandby := false }}
@@ -169,6 +176,12 @@ spec:
           configMap:
             name: {{ . | quote }}
             items: [{key: writer-marker, path: writer-marker}]
+        {{- end }}
+        {{- with .Values.recovery.roleConfigMap }}
+        - name: site-role
+          configMap:
+            name: {{ . | quote }}
+            items: [{key: role, path: role}]
         {{- end }}
         - name: credentials
           secret:
