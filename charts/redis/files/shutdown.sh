@@ -4,6 +4,12 @@ set -euo pipefail
 # Both containers share this emptyDir. Redis postStart clears a previous
 # container shutdown; Sentinel must remain alive until Redis preStop exits.
 finished=/run/redis-shutdown/finished
+role_file=${REDIS_RECOVERY_ROLE_FILE:-}
+if [[ "${1:-}" == redis && -n "$role_file" && "$(cat "$role_file")" != local ]]; then
+    # The coordinator has fenced clients and selected the recovery role.
+    touch "$finished"
+    exit 0
+fi
 case "${1:?expected redis, sentinel, ready, or started}" in
     started) rm -f "$finished"; exit 0 ;;
     sentinel)

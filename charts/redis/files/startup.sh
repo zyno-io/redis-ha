@@ -21,6 +21,22 @@ if [[ -n "${REDIS_BOOTSTRAP_FILE:-}" ]]; then bootstrap_gate=$(< "$REDIS_BOOTSTR
 [[ "$bootstrap_gate" == yes || "$bootstrap_gate" == no ]]
 standby_host=${REDIS_STANDBY_HOST:-}
 standby_port=${REDIS_STANDBY_PORT:-6379}
+site_role_file=${REDIS_RECOVERY_ROLE_FILE:-}
+site_role=local
+if [[ -n "$site_role_file" ]]; then
+    [[ -z "$standby_host" && "$bootstrap_gate" == no && "${REDIS_PERSISTENCE_ENABLED:-yes}" == yes ]]
+    site_role=$(< "$site_role_file")
+    case "$site_role" in
+        local|fenced) ;;
+        follower)
+            if [[ "$mode" == redis ]]; then
+                standby_host=${REDIS_RECOVERY_UPSTREAM_HOST:?missing recovery upstream}
+                standby_port=${REDIS_RECOVERY_UPSTREAM_PORT:?missing recovery upstream port}
+            fi
+            ;;
+        *) echo 'Invalid recovery site role' >&2; exit 1 ;;
+    esac
+fi
 volatile=no
 if [[ "${REDIS_PERSISTENCE_ENABLED:-yes}" == no && -z "$standby_host" ]]; then volatile=yes; fi
 writer_marker_file=${REDIS_STANDBY_WRITER_MARKER_FILE:-}
@@ -42,6 +58,13 @@ runtime=/run/redis-config
 mkdir -p "$runtime"
 rm -f "$runtime/$mode.waiting"
 heartbeat() { touch "$runtime/$mode.waiting"; }
+if [[ "$site_role" == fenced || ( "$site_role" == follower && "$mode" == sentinel ) ]]; then
+    echo 'Holding the listener closed for site recovery'
+    while true; do
+        heartbeat
+        sleep 2
+    done
+fi
 endpoint() { printf '%s-%s.%s' "$REDIS_NODE_PREFIX" "$1" "$REDIS_HEADLESS"; }
 own_host=$(endpoint "${pod##*-}")
 raw_field() { awk -v key="$2" '$0 == key {getline; print; exit}' <<< "$1"; }
@@ -305,6 +328,11 @@ if [[ "$volatile" == no && "$bootstrap_gate" == yes && "$pod" == "$REDIS_NODE_PR
 if [[ "$bootstrap" != yes && ! -e /data/appendonlydir && ! -e /data/dump.rdb && ! -e "$seed_marker" ]]; then
     printf '%s\n' "$desired_priority" > "$seed_marker"
 fi
+if [[ -n "$site_role_file" && -e "$seed_marker" ]]; then
+    seed_priority=$desired_priority
+    if [[ "$site_role" == follower ]]; then seed_priority=0; fi
+    printf '%s\n' "$seed_priority" > "$seed_marker"
+fi
 persistence_fingerprint() {
     local file
     for file in /data/dump.rdb /data/appendonlydir/*; do
@@ -324,6 +352,9 @@ while true; do
     printf 'aclfile %s\nmasteruser %s\nmasterauth %s\nreplica-announce-ip %s\nreplica-announce-port 6379\nport 0\ntls-port 0\nunixsocket %s/redis.sock\nunixsocketperm 600\n' \
         "$acl" "$replication_user" "$(quote "$replication_password")" "$(endpoint "${pod##*-}")" "$runtime" >> "$runtime/redis.conf"
     if [[ -e "$seed_marker" ]]; then printf 'replica-priority 0\n' >> "$runtime/redis.conf"; fi
+    if [[ "$site_role" == follower ]]; then
+        printf 'replica-read-only yes\nreplica-priority 0\nreplica-announced no\n' >> "$runtime/redis.conf"
+    fi
     if [[ -n "$writer_marker" ]]; then
         echo 'Validating the standby writer grant against the local dataset'
     elif [[ -n "$standby_host" ]]; then
@@ -353,6 +384,10 @@ while true; do
             sleep 0.2
         done
         if [[ "$loaded" == yes ]]; then
+            if [[ -n "$site_role_file" && "$(cat "$site_role_file")" != "$site_role" ]]; then
+                echo 'Recovery site role changed while the dataset was loading' >&2
+                stop_server
+            fi
             if [[ -n "$writer_marker" ]]; then
                 # Reread the projected grant after AOF load. A demotion may
                 # revoke it while the private listener is loading the data.

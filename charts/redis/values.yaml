@@ -39,6 +39,11 @@ standby:
   upstreamPort: 6379
   # Optional external writer grant. Its writer-marker key starts empty.
   roleConfigMap: ''
+recovery:
+  # Optional externally managed "role" key for an existing persistent Sentinel pool.
+  roleConfigMap: ''
+  upstreamHost: ''
+  upstreamPort: 6379
 replica:
   updateStrategy: RollingUpdate
   priorityClassName: ''
