@@ -1,5 +1,8 @@
 {{- $existing := lookup "apps/v1" "StatefulSet" .Release.Namespace (printf "%s-node" .Release.Name) }}
 {{- $standby := not (empty .Values.standby.upstreamHost) }}
+{{- if and .Values.standby.sentinelDataHost (not .Values.standby.roleConfigMap) }}
+{{- fail "standby.sentinelDataHost requires standby.roleConfigMap" }}
+{{- end }}
 {{- if and .Values.standby.roleConfigMap (not $standby) }}
   {{- fail "standby.roleConfigMap requires standby.upstreamHost" }}
 {{- end }}
@@ -117,6 +120,20 @@ spec:
               exec:
                 command: {{ if eq $name "redis" }}[/bin/bash, -ec, 'timeout 70 /bin/bash /shutdown/shutdown.sh redis']{{ else }}[/bin/bash, /shutdown/shutdown.sh, sentinel]{{ end }}
           {{- end }}
+        {{- end }}
+        {{- if .Values.standby.sentinelDataHost }}
+        - name: sentinel
+          image: {{ .Values.image | quote }}
+          imagePullPolicy: IfNotPresent
+          command: [/bin/bash, /shutdown/standby-discovery.sh]
+          env: {{ include "redis.env" . | nindent 12 }}
+          ports:
+            - name: redis-sentinel
+              containerPort: 26379
+              protocol: TCP
+          resources: {{ toYaml .Values.sentinel.resources | nindent 12 }}
+          securityContext: {{ include "redis.security" . | nindent 12 }}
+          volumeMounts: {{ include "redis.mounts" . | nindent 12 }}
         {{- end }}
         - name: metrics
           image: {{ .Values.metrics.image | quote }}

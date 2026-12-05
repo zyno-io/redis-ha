@@ -18,6 +18,7 @@ jobs:
       - uses: mikefarah/yq@5a7e72a743649b1b3a47d1a1d8214f3453173c51
       - run: shellcheck charts/redis/files/*.sh scripts/*.sh
       - run: python3 tests/render.py
+      - run: bash tests/standby-discovery.sh
       - name: Verify anonymously pullable immutable health artifact
         run: bash scripts/verify-health-image.sh
       - name: Package the verified release

@@ -26,3 +26,8 @@ cli() {
     fi
 }
 local_cli() { timeout 2 redis-cli "${redis_cli_args[@]}" "$@"; }
+
+# Separate the discovery monitor credential from the Redis operator password.
+standby_observer_password() {
+    printf 'redis-ha:standby-observer\0%s' "$REDISCLI_AUTH" | sha256sum | awk '{print $1}'
+}

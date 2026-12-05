@@ -18,7 +18,7 @@ spec:
       port: 6379
       targetPort: 6379
       protocol: TCP
-    {{- if not .Values.standby.upstreamHost }}
+    {{- if or (not .Values.standby.upstreamHost) .Values.standby.sentinelDataHost }}
     - name: tcp-sentinel
       port: 26379
       targetPort: 26379
@@ -42,7 +42,7 @@ spec:
       port: 6379
       targetPort: redis
       protocol: TCP
-    {{- if not .Values.standby.upstreamHost }}
+    {{- if or (not .Values.standby.upstreamHost) .Values.standby.sentinelDataHost }}
     - name: tcp-sentinel
       port: 26379
       targetPort: redis-sentinel

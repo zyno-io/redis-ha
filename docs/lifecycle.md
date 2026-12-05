@@ -92,8 +92,8 @@ replication auth and TLS inputs. The configured endpoint must reliably follow
 the remote site's current authority. Deploy it with source-scoped network
 policy and a replication identity that can authenticate to the upstream.
 
-The release starts without a Sentinel voter or a Sentinel service port. It
-loads behind the private socket with `replicaof`, read-only mode, and priority
+The release starts without a Sentinel voter. By default it exposes only the
+Redis data port. It loads behind the private socket with `replicaof`, read-only mode, and priority
 zero configured on every start. A broken upstream link makes the replica
 unready, and a damaged data directory is retained for operator inspection.
 The chart rejects bootstrap for this profile and refuses in-place changes
@@ -117,6 +117,16 @@ observed role before the next step. Clearing the grant and restarting
 returns the same Redis instance and PVC to read-only following. A file change
 alone does not change a running process. The application-facing Sentinel or
 other discovery entry is a separate part of the serving profile.
+
+Set `standby.sentinelDataHost` to expose a discovery-only Sentinel at port
+26379. The supplied hostname must resolve to the standby instance from the
+Sentinel and from every eligible client. The Sentinel uses the configured master
+set and only listens while local Redis reports a primary role and has the
+matching writer marker. Its Redis identity can inspect health and role.
+Clients can query the address using their existing Sentinel credentials.
+The standby instance has no election quorum or commands to reconfigure Redis.
+Apply the same client-admission fence to the data and Sentinel ports before
+changing writer roles or repointing the client alias.
 
 ### Rejoin a fenced Sentinel site
 
