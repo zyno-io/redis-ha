@@ -122,7 +122,10 @@ Set `standby.sentinelDataHost` to expose a discovery-only Sentinel at port
 26379. The supplied hostname must resolve to the standby instance from the
 Sentinel and from every eligible client. The Sentinel uses the configured master
 set and only listens while local Redis reports a primary role and has the
-matching writer marker. Its Redis identity can inspect health and role.
+matching writer marker. Its Redis identity can inspect health and role, and
+subscribe and publish only on `__sentinel__:hello`. Sentinel needs that
+Pub/Sub connection as well as its command connection to report the writer
+as connected.
 Clients can query the address using their existing Sentinel credentials.
 The standby instance has no election quorum or commands to reconfigure Redis.
 Apply the same client-admission fence to the data and Sentinel ports before
