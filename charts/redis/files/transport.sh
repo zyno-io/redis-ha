@@ -31,3 +31,10 @@ local_cli() { timeout 2 redis-cli "${redis_cli_args[@]}" "$@"; }
 standby_observer_password() {
     printf 'redis-ha:standby-observer\0%s' "$REDISCLI_AUTH" | sha256sum | awk '{print $1}'
 }
+
+standby_observer_acl() {
+    local observer_password digest
+    observer_password=$(standby_observer_password)
+    digest=$(printf '%s' "$observer_password" | sha256sum | awk '{print $1}')
+    printf 'user redis-standby-observer reset on #%s +ping +info +role +client|setname +client|setinfo +publish +subscribe &__sentinel__:hello\n' "$digest"
+}

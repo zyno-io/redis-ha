@@ -230,8 +230,7 @@ if [[ "$mode" == redis && -n "${REDIS_STANDBY_SENTINEL_DATA_HOST:-}" ]]; then
         echo 'Redis standby Sentinel observer identity is reserved' >&2
         exit 1
     fi
-    observer_password=$(standby_observer_password)
-    printf 'user %s reset on #%s +ping +info +role +client|setname +client|setinfo\n' "$observer" "$(hash "$observer_password")" >> "$acl"
+    standby_observer_acl >> "$acl"
 fi
 
 chmod 0600 "$acl"
