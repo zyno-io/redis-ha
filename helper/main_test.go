@@ -144,6 +144,56 @@ func TestPersistentConnectionAndReadiness(t *testing.T) {
 		t.Fatal("HTTP initiated Redis work")
 	}
 }
+
+func TestPollRechecksAfterClientDisconnect(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		replication string
+		ready       bool
+	}{
+		{"promoted", "role:master\r\nconnected_slaves:1\r\n", true},
+		{"still-syncing", "role:slave\r\nmaster_link_status:up\r\nmaster_sync_in_progress:1\r\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var afterDisconnect atomic.Bool
+			s := fakeRedis(t, nil, func(args []string) string {
+				if args[0] == "INFO" {
+					if afterDisconnect.Load() {
+						return bulk(tc.replication)
+					}
+					return bulk("role:slave\r\nmaster_link_status:up\r\nmaster_sync_in_progress:0\r\n")
+				}
+				return authReply(args)
+			})
+			cfg := baseConfig(t, s.listener.Addr().String(), "redis")
+			cfg.minReplicas = 1
+			h := &checker{cfg: cfg, redis: &client{cfg: cfg}}
+			defer h.redis.close()
+			h.poll(context.Background())
+			if !h.healthy("/ready", time.Now()) {
+				t.Fatal("initial replica is unready")
+			}
+
+			// Sentinel disconnects normal Redis clients during a role change.
+			afterDisconnect.Store(true)
+			s.mu.Lock()
+			err := s.active[0].Close()
+			s.mu.Unlock()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			h.poll(context.Background())
+			if got := s.connections.Load(); got != 2 {
+				t.Fatalf("used %d connections, want original and one reconnect", got)
+			}
+			if !h.healthy("/live", time.Now()) || h.healthy("/ready", time.Now()) != tc.ready {
+				t.Fatalf("unexpected health after reconnect: %+v", h.status)
+			}
+		})
+	}
+}
+
 func TestQuorumFailureDoesNotFailLiveness(t *testing.T) {
 	s := fakeRedis(t, nil, func(args []string) string {
 		if args[0] == "SENTINEL" {

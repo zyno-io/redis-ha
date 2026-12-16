@@ -4,7 +4,9 @@ The checker owns health for one Redis or Sentinel container. A single authentica
 RESP2 connection is reused; TLS validates the configured CA and server name.
 HTTP requests read cached results and never open Redis connections. Polling uses
 two-second command deadlines, five-second intervals, and ten-second maximum
-result age. Readiness starts false and is invalidated on connection failures.
+result age. If the reused connection drops, the checker has one two-second
+window to reconnect, authenticate and repeat the readiness checks in the same
+poll. A timeout or an unsuccessful check invalidates readiness.
 
 The binary also supplies `redis-health cli` for bounded, one-shot lifecycle
 network commands. It supports `--raw`, `-e`, `-h`/`--host`, `-p`/`--port`,

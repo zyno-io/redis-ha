@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2
+
+Recheck health after Sentinel disconnects a Redis client during a role change.
+The checker reconnects once in the same poll and evaluates the current health
+requirements before publishing a result.
+
 ## 0.4.0
 
 Add an optional single-member persistent cross-site follower. It starts
