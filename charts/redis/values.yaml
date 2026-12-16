@@ -25,7 +25,7 @@ tls:
   authClients: false
 health:
   # Verified public multi-architecture image built from its named source commit.
-  image: ghcr.io/zyno-io/redis-ha-health:6e36522e6292a1bce9cf10f8ff710a405ddf453d@sha256:1255f6dcaf1ca6eb559a832c79499ec40a16ec243577372306b6dfed9380ea1c
+  image: ghcr.io/zyno-io/redis-ha-health:6e93fe366f1f0eaaa4ba0573f4dbe2568d3975f5@sha256:40c9ea7027b8fa91815350bb62b3943cddede68af056496a0489c79731977a22
   requireQuorum: false
   minReplicas: 0
   resources:
