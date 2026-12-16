@@ -181,11 +181,13 @@ container; the launcher forwards termination, stops remaining children, and reap
 them when either target or checker exits.
 Startup/liveness accepts a fresh supervisor heartbeat during loading or
 dependency waits; otherwise it requires authenticated PING. Successful results
-expire after ten seconds. Command failure/disconnection invalidates readiness.
- Readiness always
-checks the real listener and replica link/sync state. Discovery calls are bounded.
-Waiting for quorum does not repeatedly reload valid data or declare an unready
-Redis member ready.
+expire after ten seconds. Sentinel can close the checker's persistent Redis
+connection during a role change. If the connection drops, the checker
+reconnects once and repeats its authenticated health checks within two seconds.
+Timeouts and failed checks invalidate readiness. Readiness checks the live
+listener and the actual replica link and synchronization state. Discovery
+calls are bounded. Waiting for quorum keeps the member unready without
+reloading valid data.
 
 During a global DNS outage, native Sentinel DNS waits can delay local commands
 and Kubernetes probes may restart a container. Recovery resumes after DNS

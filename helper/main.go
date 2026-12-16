@@ -245,25 +245,35 @@ func fields(info string) map[string]string {
 	return result
 }
 func (h *checker) poll(ctx context.Context) {
+	hadConnection := h.redis.connection != nil
+	next := h.check(ctx)
+	// Sentinel closes ordinary client connections when it changes a Redis
+	// member's role. Recheck with a fresh connection before publishing health.
+	if hadConnection && h.redis.connection == nil && next.category == "connection" {
+		retry, cancel := context.WithTimeout(ctx, h.cfg.timeout)
+		next = h.check(retry)
+		cancel()
+	}
+	if h.redis.connection == nil {
+		next.live = false
+		next.ready = false
+	}
+	h.mu.Lock()
+	h.status = next
+	h.mu.Unlock()
+	h.report(next, time.Now())
+}
+
+func (h *checker) check(ctx context.Context) status {
 	next := status{at: time.Now(), category: "connection"}
-	defer func() {
-		if h.redis.connection == nil {
-			next.live = false
-			next.ready = false
-		}
-		h.mu.Lock()
-		h.status = next
-		h.mu.Unlock()
-		h.report(next, time.Now())
-	}()
 	pong, err := h.redis.command(ctx, "PING")
 	if err != nil {
 		next.category = failureCategory(err)
-		return
+		return next
 	}
 	if pong != "PONG" {
 		next.category = "protocol"
-		return
+		return next
 	}
 	next.live = true
 	if h.cfg.target == "sentinel" {
@@ -280,17 +290,17 @@ func (h *checker) poll(ctx context.Context) {
 				next.category = "quorum"
 			}
 		}
-		return
+		return next
 	}
 	value, err := h.redis.command(ctx, "INFO", "replication")
 	if err != nil {
 		next.category = failureCategory(err)
-		return
+		return next
 	}
 	info, ok := value.(string)
 	if !ok {
 		next.category = "protocol"
-		return
+		return next
 	}
 	data := fields(info)
 	ready := false
@@ -302,31 +312,32 @@ func (h *checker) poll(ctx context.Context) {
 	}
 	if !ready {
 		next.category = "replication"
-		return
+		return next
 	}
 	priority, err := os.ReadFile(h.cfg.seed)
 	next.category = "seed"
 	if err != nil && !os.IsNotExist(err) {
-		return
+		return next
 	}
 	if err == nil {
 		if data["role"] != "slave" {
-			return
+			return next
 		}
 		parsed, err := strconv.Atoi(strings.TrimSpace(string(priority)))
 		if err != nil || parsed < 0 {
-			return
+			return next
 		}
 		reply, err := h.redis.command(ctx, "CONFIG", "SET", "replica-priority", strconv.Itoa(parsed))
 		if err != nil || reply != "OK" {
-			return
+			return next
 		}
 		if err = os.Remove(h.cfg.seed); err != nil {
-			return
+			return next
 		}
 	}
 	next.ready = true
 	next.category = "ready"
+	return next
 }
 func (h *checker) healthy(path string, now time.Time) bool {
 	h.mu.RLock()

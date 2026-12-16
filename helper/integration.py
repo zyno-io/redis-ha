@@ -95,6 +95,17 @@ def main():
                     assert ready()
                 after = connections()
                 assert after == before + 1, 'HTTP probes opened Redis connections'
+
+                killed = cli('CLIENT', 'KILL', 'TYPE', 'normal', 'SKIPME', 'yes')
+                assert killed.returncode == 0 and killed.stdout.strip() == '1', 'checker connection was not dropped'
+
+                def reconnected_while_ready():
+                    assert ready(), 'readiness failed after Redis disconnected clients'
+                    clients = cli('CLIENT', 'LIST')
+                    assert clients.returncode == 0
+                    return any('cmd=info' in line.split() for line in clients.stdout.splitlines())
+
+                eventually(reconnected_while_ready, timeout=10)
                 if secure:
                     wrong = dict(environment, REDIS_TLS_SERVER_NAME='wrong.fixture')
                     assert cli('PING', env=wrong).returncode != 0, 'wrong certificate hostname accepted'
@@ -108,6 +119,7 @@ def main():
                 memory = int(next(line.split()[1] for line in Path(f'/proc/{helper.pid}/status').read_text().splitlines()
                                   if line.startswith('VmHWM:')))
                 results.append({'tls': secure, 'persistentConnection': True, 'reconnected': True,
+                                'stayedReadyAfterDisconnect': True,
                                 'measuredCpuMillicores': round(cpu, 2), 'peakRssKiB': memory})
             finally:
                 if helper:
