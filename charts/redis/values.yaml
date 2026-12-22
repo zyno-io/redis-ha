@@ -47,7 +47,11 @@ recovery:
   roleConfigMap: ''
   upstreamHost: ''
   upstreamPort: 6379
+headlessService:
+  annotations: {}
+
 replica:
+  podLabels: {}
   updateStrategy: RollingUpdate
   priorityClassName: ''
   maxmemory: '' # optional Redis memory bound, e.g. 256mb; noeviction remains enforced
