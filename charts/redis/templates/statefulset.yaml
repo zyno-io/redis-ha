@@ -58,6 +58,9 @@ spec:
   template:
     metadata:
       labels: {{ include "redis.selector" . | nindent 8 }}
+        {{- with .Values.replica.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       annotations:
         checksum/configuration: {{ include (print $.Template.BasePath "/configuration.yaml") . | sha256sum }}
         {{- with merge (deepCopy .Values.replica.podAnnotations) .Values.metrics.podAnnotations }}
