@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.3
+
+Allow the TLS CA bundle to come from a separate Secret for Redis, Sentinel,
+upgrade hooks, and metrics. The existing single-Secret configuration remains
+the default.
+
 ## 0.4.2
 
 Recheck health after Sentinel disconnects a Redis client during a role change.

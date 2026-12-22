@@ -20,6 +20,7 @@ tls:
   certKey: tls.crt
   keyKey: tls.key
   caKey: ca.crt
+  caSecretName: '' # defaults to existingSecret
   serverName: ''
   # Password/ACL authentication is required; client-certificate auth unsupported.
   authClients: false
