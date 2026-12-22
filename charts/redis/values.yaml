@@ -33,7 +33,11 @@ health:
     limits: {cpu: 100m, memory: 64Mi}
 networkPolicy:
   enabled: true
+headlessService:
+  annotations: {}
+
 replica:
+  podLabels: {}
   updateStrategy: RollingUpdate
   priorityClassName: ''
   maxmemory: '' # optional Redis memory bound, e.g. 256mb; noeviction remains enforced
