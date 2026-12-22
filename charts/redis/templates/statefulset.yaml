@@ -57,7 +57,7 @@ spec:
     matchLabels: {{ include "redis.selector" . | nindent 6 }}
   template:
     metadata:
-      labels: {{ include "redis.selector" . | nindent 8 }}
+      labels: {{ merge (include "redis.selector" . | fromYaml) (default dict .Values.replica.podLabels) | toYaml | nindent 8 }}
       annotations:
         checksum/configuration: {{ include (print $.Template.BasePath "/configuration.yaml") . | sha256sum }}
         {{- with merge (deepCopy .Values.replica.podAnnotations) .Values.metrics.podAnnotations }}

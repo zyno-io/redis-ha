@@ -80,7 +80,7 @@ seccompProfile:
 {{- if .Values.tls.enabled }}
 - name: metrics-ca
   secret:
-    secretName: {{ .Values.tls.existingSecret | quote }}
+    secretName: {{ default .Values.tls.existingSecret .Values.tls.caSecretName | quote }}
     items: [{key: {{ .Values.tls.caKey | quote }}, path: ca.crt}]
 {{- if .Values.metrics.tlsSecret }}
 - name: metrics-client-tls
@@ -141,13 +141,28 @@ seccompProfile:
 {{- end }}
 {{- if .Values.tls.enabled }}
 - name: tls
+  {{- if .Values.tls.caSecretName }}
+  projected:
+    defaultMode: 288
+    sources:
+      - secret:
+          name: {{ .Values.tls.existingSecret | quote }}
+          items:
+            - {key: {{ .Values.tls.certKey | quote }}, path: tls.crt}
+            - {key: {{ .Values.tls.keyKey | quote }}, path: tls.key}
+      - secret:
+          name: {{ .Values.tls.caSecretName | quote }}
+          items:
+            - {key: {{ .Values.tls.caKey | quote }}, path: ca.crt}
+  {{- else }}
   secret:
-    secretName: {{ required "tls.existingSecret is required when TLS is enabled" .Values.tls.existingSecret | quote }}
+    secretName: {{ .Values.tls.existingSecret | quote }}
     defaultMode: 0440
     items:
       - {key: {{ .Values.tls.certKey | quote }}, path: tls.crt}
       - {key: {{ .Values.tls.keyKey | quote }}, path: tls.key}
       - {key: {{ .Values.tls.caKey | quote }}, path: ca.crt}
+  {{- end }}
 {{- end }}
 {{- if .Values.auth.acl.existingSecret }}
 - name: external-acl

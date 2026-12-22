@@ -56,6 +56,19 @@ def main():
     for field in ['selector', 'serviceName', 'volumeClaimTemplates', 'updateStrategy', 'minReadySeconds']:
         assert old[field] == new[field], field
     assert old['podManagementPolicy'] == 'OrderedReady' and new['podManagementPolicy'] == 'Parallel'
+    values['replica']['podLabels'] = {'app.kubernetes.io/name': 'override-attempt', 'example.com/mesh': 'enabled'}
+    values['headlessService'] = {'annotations': {'example.com/mesh': 'enabled'}}
+    with_metadata = render(upgrade=True)
+    pod_spec = with_metadata[('StatefulSet', 'cache-node')]['spec']
+    assert pod_spec['selector'] == new['selector']
+    assert pod_spec['template']['metadata']['labels'] == {
+        **new['selector']['matchLabels'], 'example.com/mesh': 'enabled',
+    }
+    headless = with_metadata[('Service', 'cache-headless')]
+    assert headless['spec'] == after[('Service', 'cache-headless')]['spec']
+    assert headless['metadata']['annotations']['example.com/mesh'] == 'enabled'
+    values['replica'].pop('podLabels')
+    values.pop('headlessService')
     # A rolling transport toggle would strand the first replacement on the
     # opposite protocol; fail before either normal resources or hooks run.
     values['tls'] = {'enabled': True, 'existingSecret': 'fixture-tls'}
@@ -115,6 +128,32 @@ def main():
         assert pod['metadata']['annotations']['prometheus.io/job'] == 'redis-sentinel'
         assert not pod['spec']['automountServiceAccountToken']
     assert ('NetworkPolicy', 'cache-sentinel-metrics') in monitored
+    values.pop('metrics')
+    # When trust is separate, every TLS consumer uses the same CA without
+    # exposing the Redis server private key to exporters.
+    values.update({
+        'fixtureStatefulSet': {},
+        'tls': {'enabled': True, 'existingSecret': 'server-tls', 'caKey': 'issuer.pem'},
+        'metrics': {'sentinel': {'enabled': True}},
+    })
+    values['fixtureStatefulSet'] = render()[('StatefulSet', 'cache-node')]
+    values['fixtureStatefulSet']['spec']['podManagementPolicy'] = 'OrderedReady'
+    values['tls']['caSecretName'] = 'server-trust'
+    separate = render(upgrade=True)
+    ca_items = [{'key': 'issuer.pem', 'path': 'ca.crt'}]
+    identity = {'name': 'server-tls', 'items': [
+        {'key': 'tls.crt', 'path': 'tls.crt'}, {'key': 'tls.key', 'path': 'tls.key'}]}
+    for kind, name in [('StatefulSet', 'cache-node'), ('Job', 'cache-parallel-migration')]:
+        pod = separate[(kind, name)]['spec']['template']['spec']
+        tls = next(v for v in pod['volumes'] if v['name'] == 'tls')
+        assert tls['projected'] == {'defaultMode': 288, 'sources': [
+            {'secret': identity}, {'secret': {'name': 'server-trust', 'items': ca_items}}]}
+    for kind, name in [('StatefulSet', 'cache-node'), ('Deployment', 'cache-sentinel-metrics-0')]:
+        pod = separate[(kind, name)]['spec']['template']['spec']
+        ca = next(v for v in pod['volumes'] if v['name'] == 'metrics-ca')
+        assert ca['secret'] == {'secretName': 'server-trust', 'items': ca_items}
+    values['fixtureStatefulSet'] = original
+    values.pop('tls')
     values.pop('metrics')
     values['migration'] = {'ciliumNetworkPolicy': True}
     assert ('CiliumNetworkPolicy', 'cache-parallel-migration') in render(upgrade=True)

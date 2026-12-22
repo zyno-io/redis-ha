@@ -20,6 +20,7 @@ tls:
   certKey: tls.crt
   keyKey: tls.key
   caKey: ca.crt
+  caSecretName: '' # defaults to existingSecret
   serverName: ''
   # Password/ACL authentication is required; client-certificate auth unsupported.
   authClients: false
@@ -46,7 +47,11 @@ recovery:
   roleConfigMap: ''
   upstreamHost: ''
   upstreamPort: 6379
+headlessService:
+  annotations: {}
+
 replica:
+  podLabels: {} # StatefulSet selector labels take precedence
   updateStrategy: RollingUpdate
   priorityClassName: ''
   maxmemory: '' # optional Redis memory bound, e.g. 256mb; noeviction remains enforced

@@ -77,7 +77,8 @@ those names and rediscover the primary after failover.
 
 `tls.enabled` defaults to `false`. When enabled, provide `tls.existingSecret`
 with the certificate, private key and CA keys selected by `certKey`, `keyKey`
-and `caKey`. Redis, replication and Sentinel use TLS-only network listeners;
+and `caKey`. Set `tls.caSecretName` when a separate Secret supplies the public
+CA bundle. Redis, replication and Sentinel use TLS-only network listeners;
 the authenticated private loading socket remains local plaintext IPC. Set
 `tls.serverName` to the certificate's shared service identity; its default is
 `<release>.<namespace>.svc.<clusterDomain>`. Native Redis peer connections verify
