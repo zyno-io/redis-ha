@@ -51,7 +51,7 @@ headlessService:
   annotations: {}
 
 replica:
-  podLabels: {}
+  podLabels: {} # StatefulSet selector labels take precedence
   updateStrategy: RollingUpdate
   priorityClassName: ''
   maxmemory: '' # optional Redis memory bound, e.g. 256mb; noeviction remains enforced

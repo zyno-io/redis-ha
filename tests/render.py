@@ -56,6 +56,19 @@ def main():
     for field in ['selector', 'serviceName', 'volumeClaimTemplates', 'updateStrategy', 'minReadySeconds']:
         assert old[field] == new[field], field
     assert old['podManagementPolicy'] == 'OrderedReady' and new['podManagementPolicy'] == 'Parallel'
+    values['replica']['podLabels'] = {'app.kubernetes.io/name': 'override-attempt', 'example.com/mesh': 'enabled'}
+    values['headlessService'] = {'annotations': {'example.com/mesh': 'enabled'}}
+    with_metadata = render(upgrade=True)
+    pod_spec = with_metadata[('StatefulSet', 'cache-node')]['spec']
+    assert pod_spec['selector'] == new['selector']
+    assert pod_spec['template']['metadata']['labels'] == {
+        **new['selector']['matchLabels'], 'example.com/mesh': 'enabled',
+    }
+    headless = with_metadata[('Service', 'cache-headless')]
+    assert headless['spec'] == after[('Service', 'cache-headless')]['spec']
+    assert headless['metadata']['annotations']['example.com/mesh'] == 'enabled'
+    values['replica'].pop('podLabels')
+    values.pop('headlessService')
     # A rolling transport toggle would strand the first replacement on the
     # opposite protocol; fail before either normal resources or hooks run.
     values['tls'] = {'enabled': True, 'existingSecret': 'fixture-tls'}
