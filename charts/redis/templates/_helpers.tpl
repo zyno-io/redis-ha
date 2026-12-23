@@ -79,9 +79,15 @@ seccompProfile:
 {{- define "redis.metricsTlsVolumes" -}}
 {{- if .Values.tls.enabled }}
 - name: metrics-ca
+  {{- if .Values.tls.caConfigMapName }}
+  configMap:
+    name: {{ .Values.tls.caConfigMapName | quote }}
+    items: [{key: {{ .Values.tls.caKey | quote }}, path: ca.crt}]
+  {{- else }}
   secret:
     secretName: {{ default .Values.tls.existingSecret .Values.tls.caSecretName | quote }}
     items: [{key: {{ .Values.tls.caKey | quote }}, path: ca.crt}]
+  {{- end }}
 {{- if .Values.metrics.tlsSecret }}
 - name: metrics-client-tls
   secret:
@@ -141,7 +147,10 @@ seccompProfile:
 {{- end }}
 {{- if .Values.tls.enabled }}
 - name: tls
-  {{- if .Values.tls.caSecretName }}
+  {{- if and .Values.tls.caSecretName .Values.tls.caConfigMapName }}
+    {{- fail "set only one of tls.caSecretName and tls.caConfigMapName" }}
+  {{- end }}
+  {{- if or .Values.tls.caSecretName .Values.tls.caConfigMapName }}
   projected:
     defaultMode: 288
     sources:
@@ -150,10 +159,17 @@ seccompProfile:
           items:
             - {key: {{ .Values.tls.certKey | quote }}, path: tls.crt}
             - {key: {{ .Values.tls.keyKey | quote }}, path: tls.key}
+      {{- if .Values.tls.caConfigMapName }}
+      - configMap:
+          name: {{ .Values.tls.caConfigMapName | quote }}
+          items:
+            - {key: {{ .Values.tls.caKey | quote }}, path: ca.crt}
+      {{- else }}
       - secret:
           name: {{ .Values.tls.caSecretName | quote }}
           items:
             - {key: {{ .Values.tls.caKey | quote }}, path: ca.crt}
+      {{- end }}
   {{- else }}
   secret:
     secretName: {{ .Values.tls.existingSecret | quote }}

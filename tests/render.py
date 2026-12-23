@@ -152,6 +152,19 @@ def main():
         pod = separate[(kind, name)]['spec']['template']['spec']
         ca = next(v for v in pod['volumes'] if v['name'] == 'metrics-ca')
         assert ca['secret'] == {'secretName': 'server-trust', 'items': ca_items}
+    values['tls'].pop('caSecretName')
+    values['tls']['caConfigMapName'] = 'server-trust'
+    separate = render(upgrade=True)
+    ca_configmap = {'name': 'server-trust', 'items': ca_items}
+    for kind, name in [('StatefulSet', 'cache-node'), ('Job', 'cache-parallel-migration')]:
+        pod = separate[(kind, name)]['spec']['template']['spec']
+        tls = next(v for v in pod['volumes'] if v['name'] == 'tls')
+        assert tls['projected'] == {'defaultMode': 288, 'sources': [
+            {'secret': identity}, {'configMap': ca_configmap}]}
+    for kind, name in [('StatefulSet', 'cache-node'), ('Deployment', 'cache-sentinel-metrics-0')]:
+        pod = separate[(kind, name)]['spec']['template']['spec']
+        ca = next(v for v in pod['volumes'] if v['name'] == 'metrics-ca')
+        assert ca['configMap'] == ca_configmap
     values['fixtureStatefulSet'] = original
     values.pop('tls')
     values.pop('metrics')

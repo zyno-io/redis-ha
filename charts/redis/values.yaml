@@ -21,6 +21,7 @@ tls:
   keyKey: tls.key
   caKey: ca.crt
   caSecretName: '' # defaults to existingSecret
+  caConfigMapName: '' # alternative source for the public CA
   serverName: ''
   # Password/ACL authentication is required; client-certificate auth unsupported.
   authClients: false
