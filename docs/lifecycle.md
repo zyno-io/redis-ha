@@ -11,10 +11,9 @@ default. TLS mode disables plaintext TCP listeners and covers Redis clients,
 replication, Sentinel monitoring/peer discovery, lifecycle commands, and metrics.
 
 The Redis Pods and upgrade hook mount the certificate and private key from
-`tls.existingSecret`. When `tls.caSecretName` is set, they project the CA
-from that Secret into the same mount. Exporters mount only the CA from
-the selected trust Secret. With no separate CA Secret, all TLS paths
-continue to use the original Secret.
+`tls.existingSecret`. Use `tls.caSecretName` or `tls.caConfigMapName` to
+project a separate public CA into the same mount. Exporters mount only the
+CA. When both settings are empty, the CA comes from the identity Secret.
 The private authenticated UNIX socket used during data loading remains local
 plaintext IPC. Clients verify the configured CA. Lifecycle and health command clients verify
 the expected certificate DNS identity. Native Redis replication and Sentinel

@@ -325,6 +325,9 @@
           "type": "string",
           "pattern": "^[a-zA-Z0-9_.-]+$"
         },
+        "caConfigMapName": {
+          "type": "string"
+        },
         "caKey": {
           "type": "string",
           "pattern": "^[a-zA-Z0-9_.-]+$"
